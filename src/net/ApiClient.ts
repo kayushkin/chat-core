@@ -1021,6 +1021,28 @@ export class ApiClient {
   }
 
   /**
+   * Answer several of one session's open questions in one reply.
+   * POST /sessions/{id}/signals/answer.
+   *
+   * `answerSignal` answers one group, and the message that carries its answer
+   * retires every other question on the thread. This verb takes the answers
+   * to questions from several groups, sends one message with each answer
+   * under its question, and records each question with its own answer. It
+   * refuses a question a tool call is still blocked on (409
+   * `question_is_parked`): that one is answered with `answerSignal`.
+   *
+   * A server built before this route answers a plain-text 404 from its
+   * router, while this route's own refusals are JSON errors. A caller tells
+   * the two apart with `isMissingRouteRefusal`
+   * (`store/signalResolve.ts`), which is how `answerQuestionsInOneReply`
+   * decides to fold the answers into one group's reply instead.
+   */
+  answerSessionQuestions(sessionId: string, answers: Record<string, string>): Promise<unknown> {
+    if (!sessionId) return Promise.reject(new Error('questions cannot be answered without their session id'));
+    return this.postJSON(`/sessions/${encodeURIComponent(sessionId)}/signals/answer`, { answers });
+  }
+
+  /**
    * Chat briefs across the caller's sessions, most recently updated first.
    * GET /session-briefs.
    *

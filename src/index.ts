@@ -106,12 +106,18 @@ export {
 export { useSessionNames, clearSessionNameCache } from './react/sessionNames.js';
 export {
   acknowledgeSignal,
+  answerQuestionsInOneReply,
+  answersLabeledByQuestion,
   answerSignalRequest,
   answerTextOf,
   dismissSignal,
   everyQuestionAnswered,
+  isMissingRouteRefusal,
+  planQuestionAnswers,
   questionsIn,
   subscribeToSignalChanges,
+  type QuestionAnswersDelivery,
+  type QuestionAnswerStep,
 } from './store/signalResolve.js';
 export {
   groupSignalsByRequest,

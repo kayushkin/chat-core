@@ -653,6 +653,18 @@ export function splitSignalsByAttention(signals: readonly Signal[], sessionTypeO
 // `everyQuestionAnswered` — one AskUserQuestion call resolves once, so a partial submit
 // would answer some questions and discard the rest (`answerSignalRequest` enforces it too).
 export function answerSignalRequest(api: ApiClient, request: SignalRequest, answersBySignalId: Readonly<Record<string, SignalAnswer>>): Promise<void>;
+// Every waiting question of ONE session, answered together by a surface that shows them all
+// (bridge-ui's answer tray). One group is one POST to the one door. Several groups go in one
+// reply, because each answer is a message and a message retires the questions still open:
+// POST /sessions/{id}/signals/answer, which records each question with its own answer. A
+// tool call's group keeps its own request and goes first. A server with no session route
+// answers a plain-text 404 (`isMissingRouteRefusal`); the answers are then folded, labeled,
+// into the first group's reply, so the session still gets all of them in one message. A
+// later step refused with 409 sends its answers as an ordinary message.
+export function answerQuestionsInOneReply(api: ApiClient, questions: readonly Signal[], answersBySignalId: Readonly<Record<string, SignalAnswerDraft>>): Promise<QuestionAnswersDelivery>;
+export function planQuestionAnswers(questions: readonly Signal[], answerTextBySignalId: Readonly<Record<string, string>>): QuestionAnswerStep[];   // pure
+export function answersLabeledByQuestion(questions: readonly Signal[], answerTextBySignalId: Readonly<Record<string, string>>): string;
+export function isMissingRouteRefusal(error: unknown): boolean;
 // What one composed answer becomes on the wire: the picked options comma-joined, or the
 // typed text. Empty means unanswered — options OR text, never both.
 export function answerTextOf(answer: SignalAnswerDraft | undefined): string;
