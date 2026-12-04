@@ -14,8 +14,13 @@ import { ApiError } from './ApiClient.js';
 export interface ResolvedRefMatch {
   type: string;
   service: string;
-  /** The store's answer, unchanged. Absent on a refused match. */
+  /** The store's answer, unchanged. Absent on a refused match, and on a
+   *  record too large to carry (`data_too_large_bytes`). */
   data?: unknown;
+  /** Set when the record is larger than reference-store carries in an answer:
+   *  its size in bytes. `data` is then absent; the name and page are still
+   *  read from the record, and its own page shows the rest. */
+  data_too_large_bytes?: number;
   /** The record's name, read by the type's label field. */
   label?: string;
   /** The record's page, the type's page template filled in; absent when the
