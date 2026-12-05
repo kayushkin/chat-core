@@ -234,7 +234,10 @@ export function pendingSessionConfig(opts: NewSessionOpts | null | undefined): S
 // the session stream (or a 180s safety timeout) — the POST only ACKs, so completion is never
 // faked (mirrors bridge-ui). `forking` is true for the fork request; on success it navigates
 // the store to the new fork (its summary arrives via the list SSE). `setConfig` is the live
-// model/effort change (POST /config). `error` is the last control error, or null.
+// model/effort change (POST /config); when its promise settles, the cached
+// `useManagedSession(id).session.harnessConfig` holds what the server saved, whether the
+// change was accepted or refused (`changeSessionConfig`). `error` is the last control error
+// of THIS session, or null; a switch to another session hides it.
 export function useSessionControls(sessionId: string | null): {
   compact: (summary?: string) => Promise<void>;
   fork: (displayName?: string) => Promise<void>;
@@ -722,7 +725,7 @@ Mirror the exact canonical bridge endpoints (verified against bridge-ui `useBrid
 //   compact(id: string, summary?: string): Promise<unknown>;                   // POST /sessions/{id}/compact — {} or { summary }
 //   fork(id: string, displayName?: string): Promise<CreatedSession>;           // POST /sessions/{id}/fork — { display_name, type:'interactive' }
 //   switchMode(id: string, mode: 'events'|'pty'): Promise<unknown>;            // POST /sessions/{id}/mode — { mode }
-//   setConfig(id: string, config: SessionConfig): Promise<unknown>;           // POST /sessions/{id}/config — { model?, effort?, max_budget?, disabled_tools? }
+//   setConfig(id: string, config: SessionConfig): Promise<HarnessConfig | null>; // POST /sessions/{id}/config — { model?, effort?, max_budget?, disabled_tools? }; resolves to the saved harness_config
 //   getHarnesses(): Promise<HarnessMeta[]>;                                     // GET /harnesses (canonical harness registry)
 //   getModels(): Promise<ModelOption[]>;                                       // GET /models (enabled rows → ModelOption)
 //   listSessionActions(id: string): Promise<SessionAction[]>;                 // GET /sessions/{id}/actions

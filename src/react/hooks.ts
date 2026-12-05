@@ -24,6 +24,7 @@ import {
 } from '../store/ChatStore.js';
 import { pendingSessionConfig } from '../store/pendingConfig.js';
 import { changeSessionPermissionState } from '../store/permissionState.js';
+import { changeSessionConfig } from '../store/sessionConfig.js';
 import { setSessionDone } from '../store/markDone.js';
 import {
   createFolder as createFolderMutation,
@@ -1053,7 +1054,14 @@ export function useModels(harnessId?: string | null): ModelOption[] {
  *  timeout) — the POST only ACKs, so this never fakes completion, mirroring bridge-ui.
  *  `forking` is true for the fork request's duration; on success it navigates the store to
  *  the new fork (whose summary arrives via the list SSE upsert). `error` is the last
- *  control error, or null.
+ *  control error OF THIS SESSION, or null: it is remembered with the session it came from,
+ *  for the same reason `compacting` is (below), so a refusal in one chat is not shown in
+ *  the next one opened.
+ *
+ *  `setConfig` goes through `changeSessionConfig`, which leaves the cached
+ *  `harnessConfig` equal to what the server saved, whether the change was accepted or
+ *  refused. A picker that reads `useManagedSession(id).session.harnessConfig` therefore
+ *  shows the truth once the returned promise settles.
  *
  *  ⚠️ `compacting` answers "is THIS session compacting", not "did this hook ask for a
  *  compaction". It was a bare boolean, and a bare boolean is a claim about the wrong
@@ -1082,7 +1090,14 @@ export function useSessionControls(sessionId: string | null): {
   // of why the flag does not leak across a session switch.
   const [compactingSession, setCompactingSession] = useState<string | null>(null);
   const [forking, setForking] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // The last control error and the session it came from. Read through `error` below, so a
+  // switch to another session hides it rather than carrying it over.
+  const [errorOfSession, setErrorOfSession] = useState<{ sessionId: string; message: string } | null>(null);
+  const clearError = useCallback(() => setErrorOfSession(null), []);
+  const recordError = useCallback((failedSessionId: string, e: unknown) => {
+    setErrorOfSession({ sessionId: failedSessionId, message: e instanceof Error ? e.message : String(e) });
+  }, []);
+  const error = errorOfSession !== null && errorOfSession.sessionId === sessionId ? errorOfSession.message : null;
   const model = useStore(store, (s) => (sessionId ? turnsFor(s, sessionId) : undefined));
   // Max eventId at compact-request time — the boundary that clears `compacting` must be
   // newer than this, so a boundary already in history never resolves a fresh request.
@@ -1120,7 +1135,7 @@ export function useSessionControls(sessionId: string | null): {
   const compact = useCallback(
     async (summary?: string) => {
       if (!sessionId) return;
-      setError(null);
+      clearError();
       compactStart.current = store.getState().turnsBySession.get(sessionId)?.validator.maxEventId ?? -1;
       setCompactingSession(sessionId);
       clearCompactTimer();
@@ -1135,17 +1150,17 @@ export function useSessionControls(sessionId: string | null): {
       } catch (e) {
         clearCompactTimer();
         setCompactingSession(null);
-        setError(e instanceof Error ? e.message : String(e));
+        recordError(sessionId, e);
         throw e;
       }
     },
-    [api, store, sessionId, clearCompactTimer],
+    [api, store, sessionId, clearCompactTimer, clearError, recordError],
   );
 
   const fork = useCallback(
     async (displayName?: string) => {
       if (!sessionId) return;
-      setError(null);
+      clearError();
       setForking(true);
       try {
         const created = await api.fork(sessionId, displayName);
@@ -1155,41 +1170,41 @@ export function useSessionControls(sessionId: string | null): {
           actions.clearPending();
         }
       } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
+        recordError(sessionId, e);
         throw e;
       } finally {
         setForking(false);
       }
     },
-    [api, actions, sessionId],
+    [api, actions, sessionId, clearError, recordError],
   );
 
   const switchMode = useCallback(
     async (mode: 'events' | 'pty') => {
       if (!sessionId) return;
-      setError(null);
+      clearError();
       try {
         await api.switchMode(sessionId, mode);
       } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
+        recordError(sessionId, e);
         throw e;
       }
     },
-    [api, sessionId],
+    [api, sessionId, clearError, recordError],
   );
 
   const setConfig = useCallback(
     async (config: SessionConfig) => {
       if (!sessionId) return;
-      setError(null);
+      clearError();
       try {
-        await api.setConfig(sessionId, config);
+        await changeSessionConfig({ store, api }, sessionId, config);
       } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
+        recordError(sessionId, e);
         throw e;
       }
     },
-    [api, sessionId],
+    [api, store, sessionId, clearError, recordError],
   );
 
   return { compact, fork, switchMode, setConfig, compacting, forking, error };

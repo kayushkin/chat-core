@@ -458,6 +458,31 @@ describe('ApiClient.setConfig — camelCase → snake_case body, only provided f
     });
     await expect(api.setConfig('br_1', { model: 'x' })).rejects.toThrow(/400/);
   });
+
+  it("resolves to the harness_config the server's answer carries, mapped to camelCase", async () => {
+    const api = new ApiClient({
+      fetch: fakeFetch({
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        jsonBody: { session_id: 'br_1', harness_config: { model: 'claude-opus-5-5', effort: 'high', permission_mode: 'bypass' } },
+      }),
+      basePath: '/api/bridge',
+    });
+    await expect(api.setConfig('br_1', { model: 'balanced' })).resolves.toEqual({
+      model: 'claude-opus-5-5',
+      effort: 'high',
+      permissionMode: 'bypass',
+    });
+  });
+
+  it('resolves to null when the answer carries no harness_config', async () => {
+    const api = new ApiClient({
+      fetch: fakeFetch({ ok: true, status: 200, statusText: 'OK', jsonBody: { session_id: 'br_1' } }),
+      basePath: '/api/bridge',
+    });
+    await expect(api.setConfig('br_1', { maxBudget: 5 })).resolves.toBeNull();
+  });
 });
 
 describe('ApiClient.getHarnesses — snake_case HarnessInfo → camelCase HarnessMeta', () => {

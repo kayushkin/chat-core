@@ -767,14 +767,20 @@ export class ApiClient {
    * right after create) and changing them on a live session. LOUD: throws on any non-2xx.
    * (bridge-ui: useBridgeSession's `postConfig`, shared by `sendConfig` and
    * `raiseBudgetCeiling`.)
+   *
+   * Resolves to the `harness_config` the server saved. Its answer is the whole session
+   * record after the change, so this is what the session will run with, not an echo of
+   * the request: a role name comes back as the model id it resolved to. Null when the
+   * answer carries no `harness_config`.
    */
-  setConfig(id: string, config: SessionConfig): Promise<unknown> {
+  async setConfig(id: string, config: SessionConfig): Promise<HarnessConfig | null> {
     const body: Record<string, unknown> = {};
     if (config.model !== undefined) body.model = config.model;
     if (config.effort !== undefined) body.effort = config.effort;
     if (config.maxBudget !== undefined) body.max_budget = config.maxBudget;
     if (config.disabledTools !== undefined) body.disabled_tools = config.disabledTools;
-    return this.postJSON(`/sessions/${id}/config`, body);
+    const wire = await this.postJSON<Partial<ManagedSessionDetailWire>>(`/sessions/${id}/config`, body);
+    return wire.harness_config ? harnessConfigFromWire(wire.harness_config) : null;
   }
 
   /**

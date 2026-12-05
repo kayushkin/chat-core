@@ -176,6 +176,10 @@ This is the canonical path for BOTH the controls-bar model/effort **pre-start** 
 (applied right after create — bridge-ui's create call carries no model/effort) and changing
 them on a **live** session. `ApiClient.setConfig(id, SessionConfig)` maps the camelCase
 `SessionConfig` (`maxBudget`/`disabledTools`) to the snake_case wire body. (useBridgeSession.ts:1176.)
+The answer is the whole session record after the change; `setConfig` resolves to its
+`harness_config`, which `useSessionControls().setConfig` puts in the cached session detail.
+A 409 means the server saved the change but could not hand it to the running process, so on
+any refusal the client reads `GET /sessions/{id}` back rather than assume nothing was saved.
 
 ### `GET /harnesses`
 The registered harness types + capabilities — the canonical registry the controls bar gates
