@@ -525,6 +525,13 @@ export type TimelineTone =
 // `RefChip`, is bridge-ui's since 2026-09-10 — this package ships no components;
 // it exports the context (`ChatContext`, `useChatContext`) those components read.
 // Wire into ReactMarkdown:  remarkPlugins={[remarkRefChips]} components={{ 'ref-chip': RefChip }}
+// The transformer also emits `todo-reference-list` for a list whose every item
+// is one todo chip, and `reference-chip-run` for two or more chips separated
+// only by commas and whitespace that name one type of record on one server:
+// session ids, todos or notes by their cue word, or registered ids matching the
+// same pattern. Bare uuids, buttons and files never fold. Each custom element exposes its
+// members as `references`, a JSON array of `{ refId, serverId? }`, and keeps
+// the original rendered children so a component can offer Show as text.
 //
 // Verbatim nodes are skipped, for opposite reasons: `link` (a linkified id keeps its link
 // — only remark-gfm makes a bare URL a link, so without it an id in a query string is cut

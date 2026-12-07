@@ -318,11 +318,34 @@ interface RefChipNode {
   data: { hName: 'ref-chip'; hProperties: { kind: RefKind; refId: string; serverId?: string } };
   children: MdText[];
 }
+interface ReferenceMember {
+  refId: string;
+  serverId?: string;
+}
+interface TodoReferenceListNode {
+  type: 'todoReferenceList';
+  /** The list's own source span, so a later transformer that reads a top-level
+   *  node's source (bridge-ui's vibes) still finds it. */
+  position?: unknown;
+  data: {
+    hName: 'todo-reference-list';
+    hProperties: { references: string; ordered: boolean; start?: number };
+  };
+  children: MdNode[];
+}
+interface ReferenceChipRunNode {
+  type: 'referenceChipRun';
+  data: {
+    hName: 'reference-chip-run';
+    hProperties: { kind: RefKind; references: string };
+  };
+  children: MdNode[];
+}
 interface MdParent {
   type: string;
   children: MdNode[];
 }
-type MdNode = MdText | MdInlineCode | RefChipNode | MdParent;
+type MdNode = MdText | MdInlineCode | RefChipNode | TodoReferenceListNode | ReferenceChipRunNode | MdParent;
 
 function isParent(node: MdNode): node is MdParent {
   return Array.isArray((node as MdParent).children);
@@ -334,6 +357,146 @@ function chip(kind: RefKind, refId: string, serverId?: string): RefChipNode {
     data: { hName: 'ref-chip', hProperties: serverId ? { kind, refId, serverId } : { kind, refId } },
     children: [{ type: 'text', value: serverId ? `${refId}@${serverId}` : refId }],
   };
+}
+
+function referenceMember(node: RefChipNode): ReferenceMember {
+  const { refId, serverId } = node.data.hProperties;
+  return serverId === undefined ? { refId } : { refId, serverId };
+}
+
+function referencesProperty(nodes: readonly RefChipNode[]): string {
+  return JSON.stringify(nodes.map(referenceMember));
+}
+
+function isRefChip(node: MdNode | undefined): node is RefChipNode {
+  return node?.type === 'refChip';
+}
+
+function isWhitespaceText(node: MdNode): node is MdText {
+  return node.type === 'text' && (node as MdText).value.trim() === '';
+}
+
+/** Returns the one todo chip in a list item, but only when whitespace is the
+ * item's sole other content. Structural list and paragraph nodes do not add
+ * content themselves; every other node type does. */
+function onlyTodoReferenceInListItem(node: MdNode): RefChipNode | undefined {
+  if (node.type !== 'listItem' || !isParent(node)) return undefined;
+  const references: RefChipNode[] = [];
+  let hasOtherContent = false;
+  const visit = (child: MdNode): void => {
+    if (isRefChip(child)) {
+      if (child.data.hProperties.kind === 'todo') references.push(child);
+      else hasOtherContent = true;
+      return;
+    }
+    if (isWhitespaceText(child)) return;
+    if (child.type === 'paragraph' && isParent(child)) {
+      child.children.forEach(visit);
+      return;
+    }
+    hasOtherContent = true;
+  };
+  node.children.forEach(visit);
+  return !hasOtherContent && references.length === 1 ? references[0] : undefined;
+}
+
+function todoReferenceList(node: MdNode): TodoReferenceListNode | undefined {
+  if (node.type !== 'list' || !isParent(node)) return undefined;
+  const references = node.children.map(onlyTodoReferenceInListItem);
+  if (references.some((reference) => reference === undefined)) return undefined;
+  const todoReferences = references as RefChipNode[];
+  if (todoReferences.length === 0) return undefined;
+  const list = node as MdParent & { ordered?: boolean; start?: number | null; position?: unknown };
+  const ordered = list.ordered === true;
+  const start = list.start ?? 1;
+  return {
+    type: 'todoReferenceList',
+    ...(list.position === undefined ? {} : { position: list.position }),
+    data: {
+      hName: 'todo-reference-list',
+      hProperties: ordered
+        ? { references: referencesProperty(todoReferences), ordered, start }
+        : { references: referencesProperty(todoReferences), ordered },
+    },
+    // Keep the entire list as the fallback child. mdast-to-hast can then make
+    // the normal ul/ol itself, including its marker style and list metadata.
+    children: [node],
+  };
+}
+
+function isCommaSeparator(node: MdNode | undefined): node is MdText {
+  return node?.type === 'text' && /^,\s*$/.test((node as MdText).value);
+}
+
+/** The resolver's registered patterns, each anchored to a whole id, at the
+ *  index it has in the list; null where a pattern does not compile here (the
+ *  matcher already reported it and left it out). */
+const anchoredRegisteredPatternsCache = new Map<string, ReadonlyArray<RegExp | null>>();
+
+function anchoredRegisteredPatterns(patterns: readonly string[] | null | undefined): ReadonlyArray<RegExp | null> {
+  if (!patterns || patterns.length === 0) return [];
+  const key = patterns.join('\u0000');
+  const cached = anchoredRegisteredPatternsCache.get(key);
+  if (cached !== undefined) return cached;
+  const anchored = patterns.map((pattern) => {
+    try {
+      return new RegExp(`^(?:${pattern})$`, 'i');
+    } catch {
+      return null;
+    }
+  });
+  anchoredRegisteredPatternsCache.set(key, anchored);
+  return anchored;
+}
+
+/** What a chip names, as far as the text can tell before anything resolves,
+ *  for deciding which chips fold together: a session id, a todo or note by its
+ *  cue word or bracket, or an id of one of the resolver's registered patterns,
+ *  each on the server the text named. Undefined for a chip that never folds: a
+ *  bare uuid can name any kind of record, so a run of them may mix kinds; a
+ *  button belongs where the agent placed it; and a file name is read, not
+ *  looked up. All `registered` chips share one kind, so the pattern an id
+ *  matches is what tells a `prediction_…` from a `scheduler_job_…`. */
+function foldableTypeOf(node: RefChipNode, registeredPatterns: ReadonlyArray<RegExp | null>): string | undefined {
+  const { kind, refId, serverId } = node.data.hProperties;
+  const server = serverId ?? '';
+  if (kind === 'session' || kind === 'note' || kind === 'todo') return `${kind}@${server}`;
+  if (kind !== 'registered') return undefined;
+  const patternIndex = registeredPatterns.findIndex((pattern) => pattern?.test(refId) === true);
+  return patternIndex < 0 ? undefined : `registered:${patternIndex}@${server}`;
+}
+
+/** Replaces only a comma-delimited run of two or more chips that name one
+ * type of record (see foldableTypeOf). The original chips and punctuation stay
+ * as children for the normal text view. */
+function foldReferenceRuns(parent: MdParent, registeredPatterns: ReadonlyArray<RegExp | null>): void {
+  for (let index = 0; index < parent.children.length; index++) {
+    const first = parent.children[index];
+    if (!isRefChip(first)) continue;
+    const runType = foldableTypeOf(first, registeredPatterns);
+    if (runType === undefined) continue;
+    const run: MdNode[] = [first];
+    const references: RefChipNode[] = [first];
+    let cursor = index + 1;
+    while (isCommaSeparator(parent.children[cursor]) && isRefChip(parent.children[cursor + 1])) {
+      const next = parent.children[cursor + 1] as RefChipNode;
+      if (foldableTypeOf(next, registeredPatterns) !== runType) break;
+      run.push(parent.children[cursor] as MdText, next);
+      references.push(next);
+      cursor += 2;
+    }
+    if (references.length < 2) continue;
+    parent.children.splice(index, run.length, {
+      type: 'referenceChipRun',
+      data: {
+        hName: 'reference-chip-run',
+        hProperties: { kind: first.data.hProperties.kind, references: referencesProperty(references) },
+      },
+      // The renderer receives the original chips and comma text as children,
+      // so Show as text is the normal Markdown rendering rather than a copy.
+      children: run,
+    });
+  }
 }
 
 /**
@@ -362,10 +525,11 @@ function chip(kind: RefKind, refId: string, serverId?: string): RefChipNode {
  * failed, which is exactly how it was first reported.
  */
 export function remarkRefChips(options?: RefChipOptions) {
+  const registeredPatterns = anchoredRegisteredPatterns(options?.resolvableIdPatterns);
   return (tree: MdParent): void => {
     const walk = (parent: MdParent): void => {
       // `link` nodes keep their text verbatim (a linkified id keeps its link).
-      if (parent.type === 'link') return;
+      if (parent.type === 'link' || parent.type === 'refChip' || parent.type === 'todoReferenceList' || parent.type === 'referenceChipRun') return;
       for (let i = 0; i < parent.children.length; i++) {
         const node = parent.children[i];
         if (node === undefined) continue;
@@ -406,8 +570,13 @@ export function remarkRefChips(options?: RefChipOptions) {
           i += replacement.length - 1;
           continue;
         }
-        if (isParent(node)) walk(node);
+        if (isParent(node)) {
+          walk(node);
+          const replacement = todoReferenceList(node);
+          if (replacement) parent.children.splice(i, 1, replacement);
+        }
       }
+      foldReferenceRuns(parent, registeredPatterns);
     };
     walk(tree);
   };

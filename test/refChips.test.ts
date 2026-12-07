@@ -296,6 +296,9 @@ describe('remarkRefChips', () => {
     value?: string;
     children?: TestNode[];
     data?: unknown;
+    ordered?: boolean;
+    start?: number | null;
+    position?: unknown;
   }
 
   function tree(children: TestNode[]): TestNode {
@@ -538,6 +541,150 @@ describe('remarkRefChips', () => {
     const kids = root.children?.[0]?.children ?? [];
     expect(kids.map((k) => k.type)).toEqual(['inlineCode', 'refChip', 'inlineCode']);
     expect(kids[1]?.children).toEqual([{ type: 'text', value: 'br_1234567890123456' }]);
+  });
+
+  it('emits one stable todo-reference-list node and keeps its fallback list items', () => {
+    const listItems: TestNode[] = [
+      { type: 'listItem', children: [{ type: 'paragraph', children: [{ type: 'text', value: `[todo:${UUID}]` }] }] },
+      { type: 'listItem', children: [{ type: 'paragraph', children: [{ type: 'text', value: `[todo:${OTHER_UUID}]` }] }] },
+    ];
+    const originalList: TestNode = { type: 'list', children: listItems };
+    const root = tree([originalList]);
+
+    remarkRefChips()(root as never);
+
+    const list = root.children?.[0];
+    expect(list?.type).toBe('todoReferenceList');
+    expect(list?.data).toEqual({
+      hName: 'todo-reference-list',
+      hProperties: {
+        references: JSON.stringify([{ refId: UUID }, { refId: OTHER_UUID }]),
+        ordered: false,
+      },
+    });
+    // The untouched list wrapper becomes the custom node's fallback child.
+    // It preserves ordinary Markdown rendering for a later Show as text mode.
+    expect(list?.children).toEqual([originalList]);
+    expect(list?.children?.[0]?.children?.[0]?.children?.[0]?.children?.[0]?.type).toBe('refChip');
+  });
+
+  const LIST_POSITION = { start: { line: 1, column: 1, offset: 0 }, end: { line: 1, column: 47, offset: 46 } };
+
+  it('carries ordered-list metadata and the source span on a todo-reference-list node', () => {
+    const root = tree([
+      {
+        type: 'list',
+        ordered: true,
+        start: 3,
+        position: LIST_POSITION,
+        children: [{ type: 'listItem', children: [{ type: 'paragraph', children: [{ type: 'text', value: `[todo:${UUID}]` }] }] }],
+      },
+    ]);
+
+    remarkRefChips()(root as never);
+
+    // A transformer after this one that reads a top-level node's source (bridge-ui's
+    // vibes) skips a node with no position, so the list's span moves onto it.
+    expect(root.children?.[0]?.position).toEqual(LIST_POSITION);
+
+    expect(root.children?.[0]?.data).toEqual({
+      hName: 'todo-reference-list',
+      hProperties: {
+        references: JSON.stringify([{ refId: UUID }]),
+        ordered: true,
+        start: 3,
+      },
+    });
+  });
+
+  it('leaves ordinary and mixed-reference lists alone', () => {
+    const ordinaryList: TestNode = {
+      type: 'list',
+      children: [{ type: 'listItem', children: [{ type: 'paragraph', children: [{ type: 'text', value: `[todo:${UUID}] with context` }] }] }],
+    };
+    const mixedList: TestNode = {
+      type: 'list',
+      children: [
+        { type: 'listItem', children: [{ type: 'paragraph', children: [{ type: 'text', value: `[todo:${UUID}]` }] }] },
+        { type: 'listItem', children: [{ type: 'paragraph', children: [{ type: 'text', value: `[note:${OTHER_UUID}]` }] }] },
+      ],
+    };
+    const root = tree([ordinaryList, mixedList]);
+
+    remarkRefChips()(root as never);
+
+    expect(root.children?.[0]).toBe(ordinaryList);
+    expect(root.children?.[1]).toBe(mixedList);
+    expect(ordinaryList.children?.[0]?.children?.[0]?.children?.map((node) => node.type)).toEqual(['refChip', 'text']);
+  });
+
+  it('emits one reference-chip-run for comma-separated chips of one kind and keeps the original inline nodes', () => {
+    const root = tree([
+      { type: 'paragraph', children: [{ type: 'text', value: 'br_1234567890123456, br_1234567890123457, br_1234567890123458' }] },
+    ]);
+
+    remarkRefChips()(root as never);
+
+    const run = root.children?.[0]?.children?.[0];
+    expect(run?.type).toBe('referenceChipRun');
+    expect(run?.data).toEqual({
+      hName: 'reference-chip-run',
+      hProperties: {
+        kind: 'session',
+        references: JSON.stringify([
+          { refId: 'br_1234567890123456' },
+          { refId: 'br_1234567890123457' },
+          { refId: 'br_1234567890123458' },
+        ]),
+      },
+    });
+    expect(run?.children?.map((node) => node.type)).toEqual(['refChip', 'text', 'refChip', 'text', 'refChip']);
+    expect(run?.children?.[1]?.value).toBe(', ');
+  });
+
+  it('does not fold mixed kinds, non-comma delimiters, links, or fenced code', () => {
+    const mixed = { type: 'paragraph', children: [{ type: 'text', value: `br_1234567890123456, [todo:${UUID}]` }] };
+    const nonComma = { type: 'paragraph', children: [{ type: 'text', value: 'br_1234567890123456 and br_1234567890123457' }] };
+    const link = { type: 'link', children: [{ type: 'text', value: 'br_1234567890123456, br_1234567890123457' }] };
+    const code = { type: 'code', value: 'br_1234567890123456, br_1234567890123457' };
+    const root = tree([mixed, nonComma, link, code]);
+
+    remarkRefChips()(root as never);
+
+    expect(mixed.children.map((node) => node.type)).toEqual(['refChip', 'text', 'refChip']);
+    expect(nonComma.children.map((node) => node.type)).toEqual(['refChip', 'text', 'refChip']);
+    expect(link.children.map((node) => node.type)).toEqual(['text']);
+    expect(code).toEqual({ type: 'code', value: 'br_1234567890123456, br_1234567890123457' });
+  });
+
+  // Every id of a registered pattern is kind `registered`, so the kind alone
+  // would fold a prediction and a scheduler job into one chip.
+  const FOLD_PATTERNS = [String.raw`prediction_\d{6,}`, String.raw`scheduler_job_\d{6,}`];
+
+  function foldedTypes(text: string): string[] {
+    const paragraph: TestNode = { type: 'paragraph', children: [{ type: 'text', value: text }] };
+    remarkRefChips({ resolvableIdPatterns: FOLD_PATTERNS })(tree([paragraph]) as never);
+    return (paragraph.children ?? []).map((node) => node.type);
+  }
+
+  it('folds a run of registered ids only when they match the same pattern', () => {
+    expect(foldedTypes('prediction_000012, prediction_000013, prediction_000014 today')).toEqual(['referenceChipRun', 'text']);
+    expect(foldedTypes('prediction_000012, scheduler_job_000076')).toEqual(['refChip', 'text', 'refChip']);
+    // A run stops where the type changes, and what is left of it may fold on its own.
+    expect(foldedTypes('scheduler_job_000076, prediction_000012, prediction_000013')).toEqual([
+      'refChip',
+      'text',
+      'referenceChipRun',
+    ]);
+  });
+
+  it('folds a run of todos named by cue words, and never bare uuids, buttons or ids on two servers', () => {
+    expect(foldedTypes(`[todo:${UUID}], [todo:${OTHER_UUID}]`)).toEqual(['referenceChipRun']);
+    expect(foldedTypes(`${UUID}, ${OTHER_UUID}`)).toEqual(['refChip', 'text', 'refChip']);
+    expect(foldedTypes('session_action_000007, session_action_000008')).toEqual(['refChip', 'text', 'refChip']);
+    expect(
+      foldedTypes('br_1234567890123456@server_01JD0000000000000000000000, br_1234567890123457'),
+    ).toEqual(['refChip', 'text', 'refChip']);
   });
 });
 
