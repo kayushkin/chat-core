@@ -64,6 +64,7 @@ describe('aggregates survive the live tail (the header flicker)', () => {
       tokens: 40_000,
       limit: 200_000,
       pct: 20,
+      autoCompactThresholdTokens: 0,
     });
     expect(sessionCost(store.getState(), 'a').totalUsd).toBe(1.25);
 
@@ -76,6 +77,7 @@ describe('aggregates survive the live tail (the header flicker)', () => {
       tokens: 40_000,
       limit: 200_000,
       pct: 20,
+      autoCompactThresholdTokens: 0,
     });
     expect(sessionCost(store.getState(), 'a').totalUsd).toBe(1.25);
   });

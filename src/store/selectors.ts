@@ -538,10 +538,12 @@ export interface ContextUsage {
   tokens: number;
   limit: number;
   pct: number;
+  /** Where the harness compacts by itself, in tokens; 0 when it reports none. */
+  autoCompactThresholdTokens: number;
 }
 
 const EMPTY_COST: SessionCost = { totalUsd: 0, byModel: {}, byQuerySource: {} };
-const EMPTY_CONTEXT: ContextUsage = { tokens: 0, limit: 0, pct: 0 };
+const EMPTY_CONTEXT: ContextUsage = { tokens: 0, limit: 0, pct: 0, autoCompactThresholdTokens: 0 };
 
 const costByModel = new WeakMap<TurnModel, SessionCost>();
 
@@ -570,6 +572,7 @@ const contextByModel = new WeakMap<TurnModel, ContextUsage>();
 
 /** Context-window usage for a session from `TurnModel.aggregates`; zeros when absent.
  *  `pct = tokens/limit*100`, or 0 when the limit is missing/zero.
+ *  `autoCompactThresholdTokens` is the harness's own figure, 0 when it reports none.
  *
  *  Same stability guarantee as `sessionCost`. */
 export function contextUsage(state: ChatState, sessionId: string | null): ContextUsage {
@@ -583,7 +586,12 @@ export function contextUsage(state: ChatState, sessionId: string | null): Contex
   const result: ContextUsage =
     tokens === 0 && limit === 0
       ? EMPTY_CONTEXT
-      : { tokens, limit, pct: limit > 0 ? (tokens / limit) * 100 : 0 };
+      : {
+          tokens,
+          limit,
+          pct: limit > 0 ? (tokens / limit) * 100 : 0,
+          autoCompactThresholdTokens: agg?.autoCompactThresholdTokens ?? 0,
+        };
   contextByModel.set(model, result);
   return result;
 }

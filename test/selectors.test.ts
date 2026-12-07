@@ -161,6 +161,23 @@ describe('contextUsage — context window from TurnModel.aggregates', () => {
 
   it('zeros when aggregates are absent', () => {
     const store = seedModel('a');
-    expect(contextUsage(store.getState(), 'a')).toEqual({ tokens: 0, limit: 0, pct: 0 });
+    expect(contextUsage(store.getState(), 'a')).toEqual({
+      tokens: 0,
+      limit: 0,
+      pct: 0,
+      autoCompactThresholdTokens: 0,
+    });
+  });
+
+  it("carries the harness's auto-compact threshold, and 0 when it reports none", () => {
+    const reported = seedModel('a', {
+      contextTokens: 24_000,
+      contextLimit: 1_000_000,
+      autoCompactThresholdTokens: 367_000,
+    });
+    expect(contextUsage(reported.getState(), 'a').autoCompactThresholdTokens).toBe(367_000);
+
+    const unreported = seedModel('a', { contextTokens: 24_000, contextLimit: 1_000_000 });
+    expect(contextUsage(unreported.getState(), 'a').autoCompactThresholdTokens).toBe(0);
   });
 });

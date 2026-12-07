@@ -464,6 +464,8 @@ export interface TurnAggregates {
   byQuerySource?: Record<string, number>;
   contextTokens?: number;
   contextLimit?: number;
+  /** The context size at which the harness compacts by itself, when it reports one. */
+  autoCompactThresholdTokens?: number;
 }
 
 /** The render-ready, fully-annotated model for one session. Holds EVERY entry; the
