@@ -95,6 +95,11 @@ export const EMPTY_FILTER: FilterState = {
 export interface NewSessionOpts {
   instanceId?: string;
   harness?: string;
+  /** Let the server choose the machine from the first message (`place_by_first_message`
+   *  on the create): the session waits on the server's own machine and moves to the one
+   *  its first message needs before its harness starts. Only with no `instanceId` — the
+   *  server refuses the two together, and naming an instance on the pane drops it. */
+  placeByFirstMessage?: boolean;
   /** Who the session is started as: a principal-store id (`principal_000001`), sent
    *  on the create itself as `principal_id`, not on the follow-up config call. The
    *  server checks it and, at spawn, offers only what the principal's grants name.
@@ -1315,6 +1320,7 @@ export function createChatStore(options: CreateChatStoreOptions = {}): ChatStore
           clientId: `pending_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
           ...(opts?.instanceId ? { instanceId: opts.instanceId } : {}),
           ...(opts?.harness ? { harness: opts.harness } : {}),
+          ...(opts?.placeByFirstMessage && !opts.instanceId ? { placeByFirstMessage: true } : {}),
           ...(opts?.principalId ? { principalId: opts.principalId } : {}),
           ...(opts?.model ? { model: opts.model } : {}),
           ...(opts?.effort ? { effort: opts.effort } : {}),
@@ -1343,6 +1349,9 @@ export function createChatStore(options: CreateChatStoreOptions = {}): ChatStore
           else delete next[key];
         };
         setOrDelete('instanceId');
+        // An instance named on the pane is where the chat runs; the first message no
+        // longer chooses.
+        if (next.instanceId) delete next.placeByFirstMessage;
         setOrDelete('harness');
         setOrDelete('model');
         setOrDelete('effort');

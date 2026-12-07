@@ -583,6 +583,7 @@ export class ApiClient {
     instanceId?: string;
     harness?: string;
     principalId?: string;
+    placeByFirstMessage?: boolean;
   }): Promise<CreatedSession> {
     const wire = await this.postJSON<Record<string, unknown>>('/sessions', {
       type: 'interactive',
@@ -590,6 +591,7 @@ export class ApiClient {
       origin: 'frontend',
       ...(opts?.instanceId ? { instance_id: opts.instanceId } : {}),
       ...(opts?.harness ? { harness: opts.harness } : {}),
+      ...(opts?.placeByFirstMessage ? { place_by_first_message: true } : {}),
       ...(opts?.principalId ? { principal_id: opts.principalId } : {}),
     });
     // POST /sessions returns the canonical `msg.ManagedSession` (snake_case) — its id

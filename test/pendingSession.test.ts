@@ -29,6 +29,23 @@ describe('pending session — what usePendingSession() reads', () => {
     expect(s.getState().pending?.principalId).toBe('principal_000001');
   });
 
+  it('openPending carries first-message placement only for a pane with no instance', () => {
+    const s = store();
+    s.getState().actions.openPending({ harness: 'claude_code', placeByFirstMessage: true });
+    expect(s.getState().pending?.placeByFirstMessage).toBe(true);
+    s.getState().actions.openPending({ instanceId: 'inst-cc-local', harness: 'claude_code', placeByFirstMessage: true });
+    expect(s.getState().pending && 'placeByFirstMessage' in s.getState().pending!).toBe(false);
+  });
+
+  it('naming an instance on the pane ends first-message placement', () => {
+    const s = store();
+    s.getState().actions.openPending({ harness: 'claude_code', placeByFirstMessage: true });
+    s.getState().actions.patchPending({ model: 'claude-opus-5-5' });
+    expect(s.getState().pending?.placeByFirstMessage).toBe(true);
+    s.getState().actions.patchPending({ instanceId: 'inst-cc-local' });
+    expect(s.getState().pending && 'placeByFirstMessage' in s.getState().pending!).toBe(false);
+  });
+
   it('openPending() with nothing recorded still opens a pane — a first run has no prefs', () => {
     const s = store();
     s.getState().actions.openPending();

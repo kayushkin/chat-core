@@ -542,7 +542,12 @@ export function useComposer(sessionId: string | null): {
           const pending = store.getState().pending;
           const created = await api.createSession(
             pending
-              ? { instanceId: pending.instanceId, harness: pending.harness, principalId: pending.principalId }
+              ? {
+                  instanceId: pending.instanceId,
+                  harness: pending.harness,
+                  principalId: pending.principalId,
+                  placeByFirstMessage: pending.placeByFirstMessage,
+                }
               : undefined,
           );
           const newId = created.sessionId;

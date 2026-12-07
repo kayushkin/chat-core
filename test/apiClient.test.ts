@@ -357,6 +357,25 @@ describe('ApiClient.createSession / fork — map canonical session_id → sessio
     expect('principal_id' in JSON.parse(String(seen[1]!.init?.body))).toBe(false);
   });
 
+  it('createSession asks for first-message placement with no instance named', async () => {
+    const seen: { url: string; init?: RequestInit }[] = [];
+    const api = new ApiClient({
+      fetch: fakeFetch(
+        { ok: true, status: 201, statusText: 'Created', jsonBody: { session_id: 'br_new', state: 'starting' } },
+        (url, init) => seen.push({ url, init }),
+      ),
+      basePath: '/api/bridge',
+    });
+    await api.createSession({ harness: 'claude_code', placeByFirstMessage: true });
+    expect(JSON.parse(String(seen[0]!.init?.body))).toEqual({
+      type: 'interactive',
+      purpose: 'chat',
+      origin: 'frontend',
+      harness: 'claude_code',
+      place_by_first_message: true,
+    });
+  });
+
   it('fork POSTs display_name + type and maps the forked session_id', async () => {
     const seen: { url: string; init?: RequestInit }[] = [];
     const api = new ApiClient({
