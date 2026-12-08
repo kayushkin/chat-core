@@ -28,6 +28,27 @@ function userEntries(store: ReturnType<typeof createChatStore>, sid: string) {
   return Object.values(model.entries).filter((e) => e.role === 'user');
 }
 
+function sharedFile(eventId: number): WireEvent {
+  return {
+    id: String(eventId),
+    type: 'session_file',
+    data: {
+      event_id: eventId,
+      timestamp: '2026-07-27T14:00:00-07:00',
+      session_file: {
+        file_id: 'file_000001',
+        session_id: 'br_4',
+        filename: 'chart.png',
+        media_type: 'image/png',
+        size_bytes: 8,
+        shared_by: 'user',
+        path: '/x/chart.png',
+        created_at: '2026-07-27T14:00:00-07:00',
+      },
+    },
+  };
+}
+
 describe('stripOptimisticUser — bug-1 hardening', () => {
   it('collapses the optimistic row against a normalized/trimmed server prompt', () => {
     const store = createChatStore();
@@ -76,5 +97,23 @@ describe('stripOptimisticUser — bug-1 hardening', () => {
       (e) => (e.raw as { optimistic?: boolean } | undefined)?.optimistic,
     );
     expect(optimistic).toHaveLength(1); // still present
+  });
+
+  it('keeps a turn-less file with the canonical user message after reconciling an optimistic row', () => {
+    const store = createChatStore();
+    const sid = 'br_4';
+    store.getState().actions.appendOptimisticUser(sid, 'look at this chart', 'c4');
+    // A file can arrive after Send but before the echoed user message. With no turn
+    // id of its own, it initially joins the optimistic turn.
+    store.getState().actions.applyTailEvent(sid, sharedFile(1));
+    store.getState().actions.applyTailEvent(
+      sid,
+      userMessage({ eventId: 2, messageId: 'm4', turnId: 't4', text: 'look at this chart' }),
+    );
+
+    const model = store.getState().turnsBySession.get(sid)!;
+    const file = Object.values(model.entries).find((entry) => entry.kind === 'file');
+    expect(file).toBeDefined();
+    expect(model.turns.find((turn) => turn.entryIds.includes(file!.id))?.id).toBe('t4');
   });
 });

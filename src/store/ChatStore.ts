@@ -1497,7 +1497,7 @@ function stripOptimisticUser(tail: TailState, event: WireEvent): TailState {
     }
   }
   if (!removedId) return tail;
-  return removeEntryAndItsTurn(tail, removedId);
+  return removeEntryAndReconcileTurn(tail, removedId, event.data.turn_id);
 }
 
 /** Drop the optimistic row for `clientId`, or report the tail unchanged when there is
@@ -1506,17 +1506,47 @@ function stripOptimisticUser(tail: TailState, event: WireEvent): TailState {
 function removeOptimistic(tail: TailState, clientId: string): TailState {
   const entryId = `optim_${clientId}`;
   if (!tail.model.entries[entryId]) return tail;
-  return removeEntryAndItsTurn(tail, entryId);
+  return removeEntryAndReconcileTurn(tail, entryId);
 }
 
-/** Remove one entry and the turn it was the whole of, re-deriving the turn index.
- *  Shared by the reconcile path (the real message landed) and the failure path (the
- *  send was refused), so the two can never drift into removing it differently. */
-function removeEntryAndItsTurn(tail: TailState, entryId: string): TailState {
+/** Remove one entry while preserving any sibling entries in its turn. When a real
+ *  user message reconciles an optimistic row, its siblings move to the canonical turn
+ *  before that message is folded. A turn-less event can otherwise stay attached to a
+ *  turn that no longer exists and disappear from the rendered transcript. */
+function removeEntryAndReconcileTurn(tail: TailState, entryId: string, replacementTurnId?: string): TailState {
   const entries = { ...tail.model.entries };
   const removed = entries[entryId];
+  if (!removed) return tail;
   delete entries[entryId];
-  const turns = tail.model.turns.filter((t) => t.id !== removed?.turnId);
+
+  const removedTurnIndex = tail.turnIndex.get(removed.turnId);
+  const removedTurn = removedTurnIndex === undefined ? undefined : tail.model.turns[removedTurnIndex];
+  const siblingEntryIds = removedTurn?.entryIds.filter((id) => id !== entryId) ?? [];
+  let turns: Turn[];
+  if (!removedTurn || siblingEntryIds.length === 0) {
+    turns = tail.model.turns.filter((turn) => turn.id !== removed.turnId);
+  } else if (!replacementTurnId || replacementTurnId === removed.turnId) {
+    turns = tail.model.turns.slice();
+    turns[removedTurnIndex!] = { ...removedTurn, entryIds: siblingEntryIds };
+  } else {
+    for (const siblingEntryId of siblingEntryIds) {
+      const sibling = entries[siblingEntryId];
+      if (sibling) entries[siblingEntryId] = { ...sibling, turnId: replacementTurnId };
+    }
+    const replacementTurnIndex = tail.turnIndex.get(replacementTurnId);
+    if (replacementTurnIndex === undefined) {
+      turns = tail.model.turns.slice();
+      turns[removedTurnIndex!] = { ...removedTurn, id: replacementTurnId, entryIds: siblingEntryIds };
+    } else {
+      turns = tail.model.turns
+        .filter((turn) => turn.id !== removed.turnId)
+        .map((turn) =>
+          turn.id === replacementTurnId
+            ? { ...turn, entryIds: [...turn.entryIds, ...siblingEntryIds] }
+            : turn,
+        );
+    }
+  }
   const turnIndex = new Map<string, number>();
   turns.forEach((t, i) => turnIndex.set(t.id, i));
   const model: TurnModel = { ...tail.model, entries, turns };
