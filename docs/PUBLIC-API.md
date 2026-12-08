@@ -681,6 +681,13 @@ export function answerTextOf(answer: SignalAnswerDraft | undefined): string;
 export function acknowledgeSignal(api: ApiClient, signalId: string): Promise<void>;
 export function dismissSignal(api: ApiClient, signalId: string): Promise<void>;
 export function subscribeToSignalChanges(listener: () => void): () => void;
+// Tells every signals surface in this tab to re-read. `acknowledgeSignal` and
+// `dismissSignal` call it after each close; a host closing many at once calls
+// `api.resolveSignal` for each and this once at the end, so the surfaces re-read once
+// rather than once per signal. The `signal` frames those closes send are grouped the
+// same way: the frames of one 250 ms window are one re-read (`FRAME_REREAD_WINDOW_MILLISECONDS`
+// in src/sync/SyncEngine.ts, not exported).
+export function announceSignalsChanged(): void;
 export function everyQuestionAnswered(request: SignalRequest, answersBySignalId: Readonly<Record<string, SignalAnswer>>): boolean;
 export function questionsIn(request: SignalRequest): Signal[];
 export function answerTextOf(answer: SignalAnswer | undefined): string;  // option OR text, never both
@@ -690,6 +697,23 @@ export function answerTextOf(answer: SignalAnswer | undefined): string;  // opti
 export function groupSignalsByRequest(signals: readonly Signal[]): SignalRequest[];
 export function signalFromWire(w: SignalWire): Signal;
 export interface SignalRequest { requestId: string; sessionId: string; signals: Signal[] }
+
+// ---- chat briefs and loose ends ----
+// What each chat is for and the loose ends it left (GET /session-briefs?loose_end_state=open).
+// Pass `sessionId` on a surface about one chat: every chat's briefs carry each one's whole
+// history of turns (1.4 MB for 250 chats on 2026-12-08, against 10 KB for one).
+// Re-reads on the `session_brief` frame (grouped like `signal` frames), on every local
+// answer or dismissal, and when the page comes back into view.
+export function useSessionBriefs(opts?: { limit?: number; sessionId?: string }): SessionBriefsState;
+export interface SessionBriefsState {
+  briefs: SessionBrief[];   // most recently updated first, each with only its OPEN loose ends
+  available: boolean; loading: boolean; error: string | null; reload: () => void;
+  answerLooseEnd: (looseEnd: LooseEnd, text: string) => Promise<void>;   // sent to the chat as a message quoting it
+  dismissLooseEnd: (looseEnd: LooseEnd) => Promise<void>;
+}
+export function openLooseEnds(brief: SessionBrief): LooseEnd[];
+export function subscribeToSessionBriefChanges(listener: () => void): () => void;
+export function announceSessionBriefsChanged(): void;   // once after a bulk dismissal through `api.dismissLooseEnd`
 
 // ---- NoteboardClient ----
 // A SECOND backend, not part of the bridge gateway, so it gets its own client rather than

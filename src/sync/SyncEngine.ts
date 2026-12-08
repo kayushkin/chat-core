@@ -8,6 +8,14 @@ import { connectListSSE, connectSessionSSE } from './sse.js';
 import { clearOpenSignalsCache } from '../react/signals.js';
 import { announceSignalsChanged } from '../store/signalResolve.js';
 import { announceSessionBriefsChanged } from '../store/sessionBriefChanges.js';
+import { oneRunPerWindow } from './oneRunPerWindow.js';
+
+/** How long a re-read waits for more `signal` or `session_brief` frames to join
+ *  it. Long enough to take in a bulk close, whose frames arrive one request apart,
+ *  and short enough that a question closed elsewhere leaves the screen with no wait
+ *  anyone notices. A close made in this tab announces itself at once and does not
+ *  wait for its frame. */
+export const FRAME_REREAD_WINDOW_MILLISECONDS = 250;
 
 // L2 sync (decision D6). Owns exactly:
 //   - ONE global list SSE (list deltas → session upsert/delete)
@@ -59,6 +67,11 @@ export class SyncEngine {
   private unsubStore: (() => void) | null = null;
   private onVisible: (() => void) | null = null;
   private running = false;
+  /** The re-reads a `signal` or `session_brief` frame asks for, one per window
+   *  however many frames arrive in it: closing several items at once sends a frame
+   *  for each, and every one used to re-read a whole list (`oneRunPerWindow.ts`). */
+  private readonly signalsReread = oneRunPerWindow(() => announceSignalsChanged(), FRAME_REREAD_WINDOW_MILLISECONDS);
+  private readonly briefsReread = oneRunPerWindow(() => announceSessionBriefsChanged(), FRAME_REREAD_WINDOW_MILLISECONDS);
 
   constructor(config: SyncEngineConfig) {
     this.store = config.store;
@@ -117,6 +130,8 @@ export class SyncEngine {
       document.removeEventListener('visibilitychange', this.onVisible);
     }
     this.onVisible = null;
+    this.signalsReread.cancel();
+    this.briefsReread.cancel();
     this.store.getState().actions.setConn('closed');
   }
 
@@ -170,12 +185,16 @@ export class SyncEngine {
             // used to sit on screen until that lapsed, and now that answering
             // is a real round trip through the server, someone would watch it
             // happen.
+            //
+            // The cache goes at once, so a surface that mounts now reads the new
+            // set; the surfaces already showing it re-read at the end of the
+            // window, once for every frame that arrived in it.
             clearOpenSignalsCache();
-            announceSignalsChanged();
+            this.signalsReread.request();
           } else if (frame.type === 'session_brief') {
             // A chat's brief or loose ends moved; the surfaces showing briefs
-            // re-read them.
-            announceSessionBriefsChanged();
+            // re-read them, once per window.
+            this.briefsReread.request();
           }
         }
       } catch {

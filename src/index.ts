@@ -106,6 +106,7 @@ export {
 export { useSessionNames, clearSessionNameCache } from './react/sessionNames.js';
 export {
   acknowledgeSignal,
+  announceSignalsChanged,
   answerQuestionsInOneReply,
   answersLabeledByQuestion,
   answerSignalRequest,

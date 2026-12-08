@@ -24,14 +24,20 @@ function messageOf(e: unknown): string {
 }
 
 /**
- * The caller's chat briefs with their open loose ends. Re-reads on the
- * `session_brief` frame (a turn updated a brief, or someone answered or
- * dismissed a loose end anywhere), on every local answer or dismissal, and
- * when the page comes back into view. No timer.
+ * The caller's chat briefs with their open loose ends: every chat's, or only
+ * the chat `sessionId` names. Re-reads on the `session_brief` frame (a turn
+ * updated a brief, or someone answered or dismissed a loose end anywhere), on
+ * every local answer or dismissal, and when the page comes back into view. No
+ * timer.
+ *
+ * A surface about one chat passes `sessionId`. Every chat's briefs come with
+ * each one's whole history of turns, which was 1.4 MB for 250 chats on
+ * 2026-12-08, against 10 KB for one chat.
  */
-export function useSessionBriefs(opts?: { limit?: number }): SessionBriefsState {
+export function useSessionBriefs(opts?: { limit?: number; sessionId?: string }): SessionBriefsState {
   const { api } = useChatContext();
   const limit = opts?.limit;
+  const sessionId = opts?.sessionId;
   const [briefs, setBriefs] = useState<SessionBrief[]>([]);
   const [available, setAvailable] = useState(true);
   const [loading, setLoading] = useState(true);
@@ -55,7 +61,11 @@ export function useSessionBriefs(opts?: { limit?: number }): SessionBriefsState 
     let live = true;
     setLoading(true);
     api
-      .getSessionBriefs({ looseEndState: 'open', ...(limit != null ? { limit } : {}) })
+      .getSessionBriefs({
+        looseEndState: 'open',
+        ...(sessionId != null ? { sessionIds: [sessionId] } : {}),
+        ...(limit != null ? { limit } : {}),
+      })
       .then((answer) => {
         if (!live) return;
         if (answer === null) {
@@ -76,7 +86,7 @@ export function useSessionBriefs(opts?: { limit?: number }): SessionBriefsState 
     return () => {
       live = false;
     };
-  }, [api, limit, reloadToken]);
+  }, [api, limit, sessionId, reloadToken]);
 
   const answerLooseEnd = useCallback(
     async (looseEnd: LooseEnd, text: string) => {

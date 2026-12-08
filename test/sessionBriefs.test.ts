@@ -77,6 +77,13 @@ describe('session briefs', () => {
     expect(sessionBriefChanges(brief).map((revision) => revision.id)).toEqual(['sbrev_3', 'sbrev_1']);
   });
 
+  it('asks for one chat by its session id, which is what useSessionBriefs({ sessionId }) reads', async () => {
+    const { api, calls } = client(() => respond(200, [view]));
+    const briefs = await api.getSessionBriefs({ sessionIds: ['br_a'], looseEndState: 'open' });
+    expect(calls[0]!.url).toBe(`${BASE}/session-briefs?session_id=br_a&loose_end_state=open`);
+    expect(briefs!.map((brief) => brief.sessionId)).toEqual(['br_a']);
+  });
+
   it('answers null on a server with no briefs route, and throws on anything else', async () => {
     await expect(client(() => respond(404, 'not found')).api.getSessionBriefs()).resolves.toBeNull();
     await expect(client(() => respond(500, 'boom')).api.getSessionBriefs()).rejects.toThrow(/500/);
