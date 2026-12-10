@@ -1,5 +1,7 @@
 # @kayushkin/chat-core
 
+> **Archived on 2026-12-10.** This code moved into [llm-bridge-server](https://github.com/kayushkin/llm-bridge-server) with its history, and lives at [`ui/chat-core`](https://github.com/kayushkin/llm-bridge-server/tree/main/ui/chat-core) (the data layer under the chat). Make changes there; this repository is read-only.
+
 Framework-light data layer for **dash's chat** surface. The client renders from memory;
 the network only reconciles in the background. Powers sub-10ms session switching, a warm
 cache of the most-recent sessions, optimistic mutations, and **non-destructive** OTel/rollout
